@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Skyhop Admin</title>
+<style>
+:root{--navy:#14213d;--card:#22316b;--cream:#fff6e8;--yel:#ffd23f;--org:#ff6b35;--grn:#59d66f;--red:#e63946;--blu:#4da8ff}
+*{box-sizing:border-box}
+body{margin:0;background:#1a2756;color:var(--cream);font:15px/1.4 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:760px;margin:0 auto;padding:14px 14px 60px}
+h1{margin:0;font-size:22px;color:var(--yel)}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+button,input,select{font:inherit}
+button{cursor:pointer;border:3px solid var(--navy);border-radius:12px;padding:9px 14px;font-weight:800;background:var(--cream);color:var(--navy);box-shadow:0 3px 0 var(--navy)}
+button:active{transform:translateY(2px);box-shadow:0 1px 0 var(--navy)}
+button.y{background:var(--yel)}button.g{background:var(--grn)}button.r{background:var(--red);color:#fff}button.b{background:var(--blu)}
+button:disabled{opacity:.5}
+input,select{width:100%;padding:10px 12px;border-radius:10px;border:3px solid var(--navy);background:#fff;color:var(--navy)}
+.card{background:var(--card);border:3px solid var(--navy);border-radius:14px;padding:12px 14px;margin:10px 0}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.stat{background:var(--card);border:3px solid var(--navy);border-radius:12px;padding:8px;text-align:center}
+.stat b{display:block;font-size:20px;color:var(--yel)}.stat span{font-size:12px;opacity:.8}
+.row{display:flex;gap:8px;align-items:center;margin:8px 0}.row>*{flex:1}.row>button{flex:none}
+.tabs{display:flex;gap:8px;margin:12px 0}.tabs button{flex:1}.tabs button.on{background:var(--yel)}
+.pl{display:flex;justify-content:space-between;gap:8px;align-items:center;width:100%;text-align:left}
+.pl small{opacity:.8;display:block;font-weight:500}
+.pl .n{font-size:16px}
+.warn{color:#ffb3b3}
+.lbl{font-size:12px;opacity:.8;margin-top:8px}
+#toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--navy);border:2px solid var(--cream);padding:10px 16px;border-radius:12px;z-index:30;display:none;max-width:90%}
+#sheet{position:fixed;inset:0;background:#0009;z-index:20;display:none;align-items:flex-end;justify-content:center}
+#sheet>div{background:#1a2756;border:3px solid var(--navy);border-radius:18px 18px 0 0;width:100%;max-width:760px;max-height:92vh;overflow:auto;padding:16px 16px 28px}
+.log{font-size:13px;border-bottom:1px solid #ffffff22;padding:6px 0}
+.hide{display:none!important}
+#login{max-width:360px;margin:12vh auto 0}
+#login input{margin:6px 0}
+</style></head><body><main>
+
+<div id="login" class="card">
+  <h1>Skyhop Admin</h1>
+  <p>Log in with your own game account (it must be listed as an admin).</p>
+  <input id="u" placeholder="Game username" autocomplete="username" autocapitalize="off">
+  <input id="p" type="password" placeholder="Password" autocomplete="current-password">
+  <p id="lmsg" class="warn"></p>
+  <button class="y" id="lbtn" style="width:100%">Log in</button>
+</div>
+
+<div id="app" class="hide">
+  <header><h1>Skyhop Admin</h1><button id="out">Log out</button></header>
+  <div class="stats" id="stats"></div>
+  <div class="tabs"><button id="tp" class="on">Players</button><button id="tl">Activity log</button></div>
+
+  <section id="players">
+    <div class="row"><input id="q" placeholder="Search username" autocapitalize="off"><button class="y" id="go">Search</button></div>
+    <div class="row"><select id="sort">
+      <option value="score">Top score</option><option value="rush">Top Rush</option>
+      <option value="coins">Most coins</option><option value="new">Newest</option></select></div>
+    <div id="list"></div>
+  </section>
+
+  <section id="logs" class="hide"><div class="card" id="logbox"></div></section>
+</div>
+
+<div id="sheet"><div id="sheetbody"></div></div>
+<div id="toast"></div>
+
+<script>
+const CLOUD={url:'https://iuvkqripayxqnhppajel.supabase.co',key:'sb_publishable_zyB5DAP5JEq7yxhvwgQCug_FcPwIbxc'};
+const DOMAIN='skyhop.game';
+const SKINS=['Orange','Pink','Blue','Stripes','Soccer','Pakwan','Smiley','Galaxy','Rainbow','Gold','Checker','Mango','Halo-halo','Frost','Lava','Neon','Parol','Snowball','Confetti','Diamond','Aurora','Phoenix'];
+const $=id=>document.getElementById(id);
+let sess=null,players=[],cur=null;
+try{sess=JSON.parse(sessionStorage.getItem('sk-admin')||'null')}catch(_){}
+
+const clean=v=>typeof v==='string'?v.replace(/[\u0000-\u001f\u007f\u202a-\u202e\u2066-\u2069]/g,'').trim().slice(0,12):'';
+const dbKey=v=>clean(v).toLowerCase().replace(/\s+/g,' ');
+async function sha(t){const h=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return[...new Uint8Array(h)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+const mailOf=async u=>(await sha(dbKey(u))).slice(0,32)+'@'+DOMAIN;
+function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',3200)}
+
+async function api(path,body){
+  const h={apikey:CLOUD.key,'Content-Type':'application/json'};
+  if(sess)h.Authorization='Bearer '+sess.token;
+  const r=await fetch(CLOUD.url+path,{method:'POST',headers:h,body:JSON.stringify(body||{})});
+  let j=null;try{j=await r.json()}catch(_){}
+  if(!r.ok){const e=new Error((j&&(j.msg||j.message||j.error_description||j.error))||('HTTP '+r.status));e.status=r.status;throw e}
+  return j}
+const rpc=(n,b)=>api('/rest/v1/rpc/'+n,b);
+
+async function login(){
+  const u=$('u').value,p=$('p').value;$('lmsg').textContent='';
+  if(!u||!p){$('lmsg').textContent='Enter your username and password.';return}
+  $('lbtn').disabled=true;
+  try{
+    const j=await api('/auth/v1/token?grant_type=password',{email:await mailOf(u),password:p});
+    sess={token:j.access_token};
+    const ok=await rpc('is_admin',{});
+    if(ok!==true){sess=null;$('lmsg').textContent='This account is not an admin.';return}
+    sessionStorage.setItem('sk-admin',JSON.stringify(sess));$('p').value='';start();
+  }catch(e){sess=null;$('lmsg').textContent=/invalid/i.test(e.message)?'Wrong username or password.':e.message}
+  finally{$('lbtn').disabled=false}
+}
+function logout(){sess=null;try{sessionStorage.removeItem('sk-admin')}catch(_){}location.reload()}
+function guard(e){if(e.status===401||/JWT|expired/i.test(e.message)){toast('Session expired. Log in again.');setTimeout(logout,1200);return true}
+  if(/not admin/i.test(e.message)){toast('Not allowed.');return true}return false}
+
+async function start(){
+  $('login').classList.add('hide');$('app').classList.remove('hide');
+  try{await Promise.all([loadStats(),search()])}catch(e){if(!guard(e))toast(e.message)}}
+async function loadStats(){
+  const s=await rpc('admin_stats',{});const box=$('stats');box.textContent='';
+  for(const [k,l] of [['players','Players'],['new_24h','New today'],['new_7d','New 7 days'],['active_week','Active this week'],['top_score','Top score'],['top_rush','Top Rush']]){
+    const d=document.createElement('div');d.className='stat';const b=document.createElement('b'),sp=document.createElement('span');b.textContent=(s[k]||0).toLocaleString();sp.textContent=l;d.append(b,sp);box.append(d)}}
+async function search(){
+  try{players=await rpc('admin_search',{q:$('q').value.trim(),sort:$('sort').value,lim:40})}catch(e){if(!guard(e))toast(e.message);return}
+  const box=$('list');box.textContent='';
+  if(!players.length){const p=document.createElement('p');p.textContent='No players found.';box.append(p);return}
+  for(const p of players){
+    const b=document.createElement('button');b.className='pl card';b.style.width='100%';b.style.color='var(--cream)';b.style.background='var(--card)';
+    const l=document.createElement('div'),r=document.createElement('div');
+    l.innerHTML='<span class="n"></span><small></small>';l.firstChild.textContent=p.username;
+    l.querySelector('small').textContent='Joined '+(p.created_at?new Date(p.created_at).toLocaleDateString():'?')+' · '+p.coins.toLocaleString()+' coins';
+    r.style.textAlign='right';r.innerHTML='<b></b><small></small>';r.firstChild.textContent=p.best_score.toLocaleString();r.lastChild.textContent='Rush '+p.best_rush.toLocaleString();
+    b.append(l,r);b.onclick=()=>openPlayer(p);box.append(b)}}
+
+function field(label,node){const l=document.createElement('div');l.className='lbl';l.textContent=label;return[l,node]}
+function openPlayer(p){
+  cur=p;const s=$('sheetbody');s.textContent='';
+  const h=document.createElement('h1');h.textContent=p.username;s.append(h);
+  const info=document.createElement('div');info.className='card';
+  info.textContent='Score '+p.best_score.toLocaleString()+' · Rush '+p.best_rush.toLocaleString()+' · Wins '+p.wins+' · Week '+p.week_best+'/'+p.week_rush+' · Coins '+p.coins.toLocaleString()+' · Skins: '+(Array.isArray(p.owned)?p.owned.join(', '):'?');
+  s.append(info);
+
+  const num=(label,fld,val)=>{const row=document.createElement('div');row.className='row';const i=document.createElement('input');i.type='number';i.min=0;i.value=val;const b=document.createElement('button');b.textContent='Set';b.className='b';
+    b.onclick=()=>act('admin_set',{uid:p.id,fld,val:parseInt(i.value,10)||0},label+' set');row.append(i,b);s.append(...field(label,row))};
+  num('Coins','coins',p.coins);num('Best score','best_score',p.best_score);num('Best Rush','best_rush',p.best_rush);
+
+  let row=document.createElement('div');row.className='row';
+  const add=document.createElement('input');add.type='number';add.placeholder='e.g. 500 or -200';
+  const ab=document.createElement('button');ab.textContent='Add coins';ab.className='g';ab.onclick=()=>act('admin_add_coins',{uid:p.id,amount:parseInt(add.value,10)||0},'Coins updated');
+  row.append(add,ab);s.append(...field('Give or take coins',row));
+
+  row=document.createElement('div');row.className='row';
+  const sel=document.createElement('select');for(const n of SKINS){const o=document.createElement('option');o.textContent=n;sel.append(o)}
+  const gb=document.createElement('button');gb.textContent='Give skin';gb.className='g';gb.onclick=()=>act('admin_give_skin',{uid:p.id,skin_name:sel.value},sel.value+' given');
+  row.append(sel,gb);s.append(...field('Give a skin (support)',row));
+
+  row=document.createElement('div');row.className='row';
+  const nn=document.createElement('input');nn.maxLength=12;nn.placeholder='New name (3 to 12)';
+  const rb=document.createElement('button');rb.textContent='Rename';rb.className='y';rb.onclick=()=>act('admin_rename',{uid:p.id,new_name:nn.value},'Renamed');
+  const rr=document.createElement('button');rr.textContent='Random';rr.onclick=()=>{nn.value='Skyhop'+Math.floor(1000+Math.random()*9000)};
+  row.append(nn,rr,rb);s.append(...field('Rename (offensive names)',row));
+
+  row=document.createElement('div');row.className='row';
+  const cs=document.createElement('button');cs.textContent='Clear all leaderboard scores';cs.className='y';
+  cs.onclick=()=>{if(confirm('Set all scores of '+p.username+' to 0?'))act('admin_clear_scores',{uid:p.id},'Scores cleared')};
+  row.append(cs);s.append(...field('Leaderboard (for cheaters)',row));
+
+  const dz=document.createElement('div');dz.className='card';dz.style.borderColor='var(--red)';
+  const dl=document.createElement('div');dl.textContent='Delete account permanently. Type the username to confirm:';
+  const di=document.createElement('input');di.placeholder=p.username;
+  const db=document.createElement('button');db.textContent='Delete account';db.className='r';db.style.marginTop='8px';
+  db.onclick=async()=>{if(di.value.trim()!==p.username){toast('Username does not match.');return}await act('admin_delete_user',{uid:p.id},'Account deleted',true)};
+  dz.append(dl,di,db);s.append(dz);
+
+  const cb=document.createElement('button');cb.textContent='Close';cb.style.width='100%';cb.onclick=closeSheet;s.append(cb);
+  $('sheet').style.display='flex'}
+function closeSheet(){$('sheet').style.display='none'}
+async function act(name,args,msg,close){
+  try{await rpc(name,args);toast(msg);if(close)closeSheet();await Promise.all([search(),loadStats()]);
+    if(!close){const np=players.find(x=>x.id===args.uid);if(np)openPlayer(np);else closeSheet()}}
+  catch(e){if(!guard(e))toast(e.message)}}
+async function showLog(){
+  const box=$('logbox');box.textContent='Loading...';
+  try{const rows=await rpc('admin_log_list',{lim:100});box.textContent='';
+    if(!rows.length){box.textContent='No actions yet.';return}
+    for(const r of rows){const d=document.createElement('div');d.className='log';d.textContent=new Date(r.at).toLocaleString()+' · '+r.action+' · '+(r.target_name||'?')+(r.details?' · '+r.details:'');box.append(d)}}
+  catch(e){if(!guard(e))box.textContent=e.message}}
+
+$('lbtn').onclick=login;$('p').onkeydown=e=>{if(e.key==='Enter')login()};$('out').onclick=logout;
+$('go').onclick=search;$('q').onkeydown=e=>{if(e.key==='Enter')search()};$('sort').onchange=search;
+$('sheet').onclick=e=>{if(e.target===$('sheet'))closeSheet()};
+$('tp').onclick=()=>{$('tp').classList.add('on');$('tl').classList.remove('on');$('players').classList.remove('hide');$('logs').classList.add('hide')};
+$('tl').onclick=()=>{$('tl').classList.add('on');$('tp').classList.remove('on');$('logs').classList.remove('hide');$('players').classList.add('hide');showLog()};
+if(sess)rpc('is_admin',{}).then(ok=>ok===true?start():logout()).catch(()=>{sess=null;sessionStorage.removeItem('sk-admin')});
+</script></main></body></html>
