@@ -173,7 +173,9 @@ async function act(name,args,msg,close){
 async function showLog(){
   const box=$('logbox');box.textContent='Loading...';
   try{const rows=await rpc('admin_log_list',{lim:100});box.textContent='';
-    if(!rows.length){box.textContent='No actions yet.';return}
+    try{const fl=await rpc('admin_flags',{lim:50});if(fl.length){const h=document.createElement('div');h.className='log';h.style.fontWeight='700';h.textContent='Blocked suspicious saves ('+fl.length+')';box.append(h);
+      for(const f of fl){const d=document.createElement('div');d.className='log';d.textContent=new Date(f.at).toLocaleString()+' · '+f.username+' · '+f.field+' · tried '+f.tried_val+' (was '+f.old_val+')';box.append(d)}}}catch(_){}
+    if(!rows.length&&!box.childNodes.length){box.textContent='No actions yet.';return}
     for(const r of rows){const d=document.createElement('div');d.className='log';d.textContent=new Date(r.at).toLocaleString()+' · '+r.action+' · '+(r.target_name||'?')+(r.details?' · '+r.details:'');box.append(d)}}
   catch(e){if(!guard(e))box.textContent=e.message}}
 
