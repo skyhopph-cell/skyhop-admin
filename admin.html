@@ -156,6 +156,13 @@ function openPlayer(p){
   cs.onclick=()=>{if(confirm('Set all scores of '+p.username+' to 0?'))act('admin_clear_scores',{uid:p.id},'Scores cleared')};
   row.append(cs);s.append(...field('Leaderboard (for cheaters)',row));
 
+  row=document.createElement('div');row.className='row';
+  const pw=document.createElement('input');pw.maxLength=64;pw.placeholder='New password (6+)';
+  const pr=document.createElement('button');pr.textContent='Random';pr.onclick=()=>{const c='abcdefghjkmnpqrstuvwxyz23456789';let t='';for(let i=0;i<8;i++)t+=c[Math.floor(Math.random()*c.length)];pw.value=t};
+  const pb=document.createElement('button');pb.textContent='Reset';pb.className='y';
+  pb.onclick=async()=>{if(pw.value.length<6){toast('At least 6 characters.');return}if(!confirm('Set password of '+p.username+' to: '+pw.value+' ?'))return;await act('admin_reset_password',{uid:p.id,newpass:pw.value},'Password set. Send it to the player: '+pw.value)};
+  row.append(pw,pr,pb);s.append(...field('Forgot password (player has no recovery code)',row));
+
   const dz=document.createElement('div');dz.className='card';dz.style.borderColor='var(--red)';
   const dl=document.createElement('div');dl.textContent='Delete account permanently. Type the username to confirm:';
   const di=document.createElement('input');di.placeholder=p.username;
