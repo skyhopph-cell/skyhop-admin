@@ -15,6 +15,7 @@ button{cursor:pointer;border:3px solid var(--navy);border-radius:12px;padding:9p
 button:active{transform:translateY(2px);box-shadow:0 1px 0 var(--navy)}
 button.y{background:var(--yel)}button.g{background:var(--grn)}button.r{background:var(--red);color:#fff}button.b{background:var(--blu)}
 button:disabled{opacity:.5}
+textarea{width:100%;padding:10px 12px;border-radius:10px;border:3px solid var(--navy);background:#fff;color:var(--navy);font:inherit;resize:vertical}
 input,select{width:100%;padding:10px 12px;border-radius:10px;border:3px solid var(--navy);background:#fff;color:var(--navy)}
 .card{background:var(--card);border:3px solid var(--navy);border-radius:14px;padding:12px 14px;margin:10px 0}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
@@ -48,7 +49,7 @@ input,select{width:100%;padding:10px 12px;border-radius:10px;border:3px solid va
 <div id="app" class="hide">
   <header><h1>Skyhop Admin</h1><button id="out">Log out</button></header>
   <div class="stats" id="stats"></div>
-  <div class="tabs"><button id="tp" class="on">Players</button><button id="tl">Activity log</button></div>
+  <div class="tabs"><button id="tp" class="on">Players</button><button id="tl">Activity log</button><button id="ta">Announcement</button></div>
 
   <section id="players">
     <div class="row"><input id="q" placeholder="Search username" autocapitalize="off"><button class="y" id="go">Search</button></div>
@@ -59,6 +60,15 @@ input,select{width:100%;padding:10px 12px;border-radius:10px;border:3px solid va
   </section>
 
   <section id="logs" class="hide"><div class="card" id="logbox"></div></section>
+  <section id="anns" class="hide">
+    <div class="card"><div class="lbl">Showing to players now</div><div id="annnow">Loading...</div></div>
+    <div class="card">
+      <div class="lbl">Message (English)</div><textarea id="annen" maxlength="140" rows="3" placeholder="Example: Maintenance tonight at 10 PM."></textarea>
+      <div class="lbl">Message in Tagalog (optional)</div><textarea id="anntl" maxlength="140" rows="3" placeholder="Halimbawa: May maintenance mamayang 10 PM."></textarea>
+      <div class="lbl">How long</div><select id="annh"><option value="24">1 day</option><option value="72" selected>3 days</option><option value="168">7 days</option><option value="720">30 days</option><option value="0">Until I remove it</option></select>
+      <div class="row"><button class="g" id="annpost">Post</button><button class="r" id="anndel">Remove current</button></div>
+    </div>
+  </section>
 </div>
 
 <div id="sheet"><div id="sheetbody"></div></div>
@@ -189,7 +199,23 @@ async function showLog(){
 $('lbtn').onclick=login;$('p').onkeydown=e=>{if(e.key==='Enter')login()};$('out').onclick=logout;
 $('go').onclick=search;$('q').onkeydown=e=>{if(e.key==='Enter')search()};$('sort').onchange=search;
 $('sheet').onclick=e=>{if(e.target===$('sheet'))closeSheet()};
-$('tp').onclick=()=>{$('tp').classList.add('on');$('tl').classList.remove('on');$('players').classList.remove('hide');$('logs').classList.add('hide')};
-$('tl').onclick=()=>{$('tl').classList.add('on');$('tp').classList.remove('on');$('logs').classList.remove('hide');$('players').classList.add('hide');showLog()};
+function tab(btn,sec){for(const[b,s]of[['tp','players'],['tl','logs'],['ta','anns']]){$(b).classList.toggle('on',b===btn);$(s).classList.toggle('hide',s!==sec)}}
+$('tp').onclick=()=>tab('tp','players');
+$('tl').onclick=()=>{tab('tl','logs');showLog()};
+$('ta').onclick=()=>{tab('ta','anns');showAnn()};
+const annErr=e=>{if(e.status===404)return'Run skyhop-announcement.sql in Supabase first.';return e.message};
+async function showAnn(){const box=$('annnow');
+  try{const a=await rpc('announcement_get',{});box.textContent='';
+    if(!a){box.textContent='Nothing. The banner is hidden.';return}
+    const t=document.createElement('p');t.style.margin='4px 0';t.style.fontWeight='700';t.textContent=a.en;box.append(t);
+    if(a.tl){const u=document.createElement('p');u.style.margin='4px 0';u.textContent=a.tl;box.append(u)}
+    const w=document.createElement('div');w.className='lbl';w.textContent=a.ends_at?'Until '+new Date(a.ends_at).toLocaleString():'Until you remove it';box.append(w)}
+  catch(e){box.textContent=annErr(e)}}
+async function annAct(name,args,msg,btn){btn.disabled=true;
+  try{await rpc(name,args);toast(msg);if(name==='admin_announce'){$('annen').value='';$('anntl').value=''}await showAnn()}
+  catch(e){if(!guard(e))toast(annErr(e))}finally{btn.disabled=false}}
+$('annpost').onclick=()=>{const en=$('annen').value.trim();if(!en){toast('Type the English message first.');return}
+  if(!confirm('Show this to all players?\n\n'+en))return;annAct('admin_announce',{msg_en:en,msg_tl:$('anntl').value.trim()||null,hours:+$('annh').value||null},'Posted',$('annpost'))};
+$('anndel').onclick=()=>{if(confirm('Remove the banner for everyone?'))annAct('admin_announce_clear',{},'Removed',$('anndel'))};
 if(sess)rpc('is_admin',{}).then(ok=>ok===true?start():logout()).catch(()=>{sess=null;sessionStorage.removeItem('sk-admin')});
 </script></main></body></html>
